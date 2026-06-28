@@ -16,7 +16,7 @@ impl Config {
         let llm_base_url = env::var("SP_RECONCILER_LLM_BASE")
             .unwrap_or_else(|_| "http://192.168.1.150:8080/v1".to_string());
         let llm_model = env::var("SP_RECONCILER_LLM_MODEL")
-            .unwrap_or_else(|_| "qwen2.5-1.5b-instruct-q4_k_m".to_string()); // small default, override after listing
+            .unwrap_or_else(|_| "bartowski/SmolLM2-360M-Instruct-GGUF:Q4_K_M".to_string()); // smallest available
         let strategy = env::var("SP_RECONCILER_STRATEGY").unwrap_or_else(|_| "timestamp".to_string());
 
         Self {

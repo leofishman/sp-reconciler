@@ -57,6 +57,10 @@ pub struct SpData {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SpSnapshot {
+    // Support two formats:
+    // 1. Wrapped (some sync snapshots): { "data": { "task": ... }, ... }
+    // 2. Direct backup format (SP automatic backups): { "task": ..., "project": ..., ... }
+    #[serde(default)]
     pub data: SpData,
     #[serde(rename = "crossModelVersion")]
     pub cross_model_version: Option<String>,
@@ -65,6 +69,24 @@ pub struct SpSnapshot {
     pub timestamp: Option<u64>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
+}
+
+impl SpSnapshot {
+    /// Load from either format. If top level has "task", treat as direct.
+    pub fn from_json_str(s: &str) -> Result<Self, serde_json::Error> {
+        let mut v: serde_json::Value = serde_json::from_str(s)?;
+        if v.get("task").is_some() && v.get("data").is_none() {
+            // Direct backup format -> wrap it
+            let mut wrapped = serde_json::json!({ "data": v });
+            // move some top level if needed
+            if let Some(ts) = wrapped["data"].as_object_mut().unwrap().remove("timestamp") {
+                wrapped["timestamp"] = ts;
+            }
+            serde_json::from_value(wrapped)
+        } else {
+            serde_json::from_value(v)
+        }
+    }
 }
 
 impl Task {

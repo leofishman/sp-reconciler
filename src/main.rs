@@ -40,6 +40,20 @@ enum Commands {
         /// Backup id (from list-backups, or timestamp)
         id: String,
     },
+    /// Safe test: merge two state files (copies to /tmp, does not touch originals)
+    Test {
+        /// First version (e.g. from device A)
+        #[arg(long)]
+        file_a: PathBuf,
+        /// Second version (e.g. from device B or later backup)
+        #[arg(long)]
+        file_b: PathBuf,
+    },
+    /// List available models on the LLM server
+    Models {
+        #[arg(long, default_value = "http://192.168.1.150:8080/v1")]
+        base: String,
+    },
 }
 
 #[tokio::main]
@@ -58,6 +72,12 @@ async fn main() -> anyhow::Result<()> {
         }
         Commands::Rollback { watch, id } => {
             rollback(&watch, &id)
+        }
+        Commands::Test { file_a, file_b } => {
+            test_merge(&file_a, &file_b)
+        }
+        Commands::Models { base } => {
+            list_models(&base)
         }
     }
 }
@@ -183,16 +203,101 @@ fn rollback(watch: &Path, id: &str) -> anyhow::Result<()> {
         let e = entry?;
         let name = e.file_name().to_string_lossy().to_string();
         if name.starts_with(id) && name.contains("-main-") {
-            // crude: the main backup name contains the original filename
-            // for simplicity restore to a safe name or print instruction
             println!("Found backup: {}", name);
             println!("To restore manually: cp {} <your-main-data-file>", e.path().display());
-            // In future: detect original name from metadata
             restored = true;
         }
     }
     if !restored {
         println!("No matching main backup for id {}", id);
     }
+    Ok(())
+}
+
+fn test_merge(file_a: &Path, file_b: &Path) -> anyhow::Result<()> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let test_dir = PathBuf::from("/tmp/sp-reconciler-test-merge");
+    let _ = fs::remove_dir_all(&test_dir);
+    fs::create_dir_all(&test_dir)?;
+
+    let main_name = "state.json";
+    let main_path = test_dir.join(main_name);
+    let auth_path = test_dir.join("authoritative.json");
+
+    // Copy A as starting point
+    fs::copy(file_a, &main_path)?;
+
+    // Create a "incoming" by copying B
+    let incoming = test_dir.join("incoming.json");
+    fs::copy(file_b, &incoming)?;
+
+    println!("=== SAFE TEST ===");
+    println!("Test dir: {}", test_dir.display());
+    println!("Using copies only. Originals untouched.");
+
+    // Simulate handle_change but with our test files
+    let cfg = Config {
+        watch_dir: test_dir.clone(),
+        main_data_file: main_name.to_string(),
+        llm_base_url: "http://192.168.1.150:8080/v1".to_string(),
+        llm_model: "bartowski/SmolLM2-360M-Instruct-GGUF:Q4_K_M".to_string(),
+        strategy: "timestamp".to_string(),
+    };
+
+    // Manually trigger the backup + merge logic on the test files
+    let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let backup_dir = test_dir.join("backups");
+    fs::create_dir_all(&backup_dir)?;
+
+    let main_backup = backup_dir.join(format!("{}-main-{}", ts, main_name));
+    fs::copy(&main_path, &main_backup)?;
+    println!("Backed up A to {}", main_backup.display());
+
+    // Simulate "conflict file" by using B
+    let conf_name = "simulated-conflict.json";
+    let conf_backup = backup_dir.join(format!("{}-{}", ts, conf_name));
+    fs::copy(&incoming, &conf_backup)?;
+    println!("Backed up B (as conflict) to {}", conf_backup.display());
+
+    // Load and merge
+    let content_a = fs::read_to_string(&main_path)?;
+    let snap_a: SpSnapshot = SpSnapshot::from_json_str(&content_a)?;
+
+    let content_b = fs::read_to_string(&incoming)?;
+    let snap_b: SpSnapshot = SpSnapshot::from_json_str(&content_b)?;
+
+    let merged = if cfg.strategy == "timestamp" {
+        conflict::merge_snapshots(&snap_a, &snap_b)
+    } else {
+        snap_b.clone()
+    };
+
+    // Write result
+    let tmp = auth_path.with_extension("tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(&merged)?)?;
+    fs::rename(tmp, &auth_path)?;
+
+    println!("\n=== Merge result written to {} ===", auth_path.display());
+    if let Some(tsk) = &merged.data.task {
+        println!("Tasks in merged: {}", tsk.ids.len());
+
+        // Show if our edited task was resolved
+        for (tid, t) in &tsk.entities {
+            if t.title.contains("EDITED") || t.title.contains("super productivity") {
+                println!("Task {} title after merge: {}", tid, t.title);
+            }
+        }
+    }
+
+    println!("\nBackups created in: {}", backup_dir.display());
+    println!("You can inspect the authoritative.json and the backups dir.");
+    Ok(())
+}
+
+fn list_models(base: &str) -> anyhow::Result<()> {
+    println!("To list models on your server:");
+    println!("  curl {}/v1/models | python3 -c 'import sys,json; print([m[\"id\"] for m in json.load(sys.stdin).get(\"data\",[]) if \"whisper\" not in m[\"id\"].lower() and \"embed\" not in m[\"id\"].lower()][:8])' ", base.trim_end_matches('/'));
+    println!("\nFrom previous list, the smallest usable text model is:");
+    println!("  bartowski/SmolLM2-360M-Instruct-GGUF:Q4_K_M");
     Ok(())
 }
