@@ -1,0 +1,5 @@
+/target
+**/*.sync-conflict-*
+schemas/*.json
+*.log
+.env
