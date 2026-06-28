@@ -16,7 +16,7 @@ impl Config {
         let llm_base_url = env::var("SP_RECONCILER_LLM_BASE")
             .unwrap_or_else(|_| "http://192.168.1.150:8080/v1".to_string());
         let llm_model = env::var("SP_RECONCILER_LLM_MODEL")
-            .unwrap_or_else(|_| "bartowski/SmolLM2-360M-Instruct-GGUF:Q4_K_M".to_string()); // smallest available
+            .unwrap_or_else(|_| "Qwen2.5-3B-Instruct-Q5_K_M".to_string()); // Qwen2.5-3B recommended for structured task merging
         let strategy = env::var("SP_RECONCILER_STRATEGY").unwrap_or_else(|_| "timestamp".to_string());
 
         Self {
