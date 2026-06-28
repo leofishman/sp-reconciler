@@ -57,6 +57,17 @@ User resolves by editing or picking, then the tool can pick it up on next run.
 1. When you update SP, diff the task.model.ts and related.
 2. Update the Rust structs (add fields as Option or with defaults).
 3. Add new example in schemas/vX.Y.Z.json
+
+## Backups (always before resolution)
+- Every time we are about to resolve, we copy the main data file + all .sync-conflict files to backups/ with timestamp prefix.
+- Both sides of any conflict are preserved.
+- Rollback via CLI subcommand or manual cp.
+
+## LLM config
+- Base URL + model name are separate env vars (SP_RECONCILER_LLM_BASE + SP_RECONCILER_LLM_MODEL).
+- OpenAI compatible ( /v1/chat/completions style).
+- List models with: curl $BASE/v1/models | jq '.data[].id'
+- Priority: smallest models first (good enough for JSON task merge decisions).
 4. If new fields affect conflicts (e.g. new time tracking fields), update rules + prompt.
 5. Test roundtrip with real snapshots.
 

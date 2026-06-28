@@ -52,7 +52,41 @@ Configure SP Local File sync to point at the folder. Use authoritative as your "
 
 See docs/design.md
 
-## Config (env vars)
-- SP_RECONCILER_MAIN_FILE : name of the main json SP writes
-- SP_RECONCILER_LLM_BASE : OpenAI-compatible base (not used yet)
-- SP_RECONCILER_STRATEGY : timestamp (only one for now)
+## Config (env vars, optional)
+- SP_RECONCILER_MAIN_FILE : name of the main json SP writes (default data.json)
+- SP_RECONCILER_LLM_BASE : OpenAI-compatible endpoint (default http://192.168.1.150:8080/v1)
+- SP_RECONCILER_LLM_MODEL : model name (set after listing)
+- SP_RECONCILER_STRATEGY : timestamp (only supported for now)
+
+## List models (when llama server is up)
+```bash
+curl http://192.168.1.150:8080/v1/models | jq '.data[].id'
+```
+Pick smallest that supports decent JSON output. Example small ones: qwen2.5-1.5b, phi-3-mini, gemma-2b, etc. Set via SP_RECONCILER_LLM_MODEL.
+
+## Backups & Rollback (always happen)
+- Before any resolution, both the main file and any .sync-conflict-* files are copied to `backups/`.
+- Each backup is timestamped.
+- Rollback:
+  ```bash
+  cargo run -- rollback --watch /path/to/folder <id-or-timestamp-prefix>
+  ```
+  (Currently prints instruction; full auto-restore coming)
+
+## Manual for testing (best with real phone SP)
+1. Stop SP on all devices.
+2. Start the reconciler in one terminal:
+   ```bash
+   SP_RECONCILER_MAIN_FILE=yourdata.json SP_RECONCILER_LLM_MODEL=your-small-model \
+   cargo run -- run --watch /path/to/your/syncthing/sp-folder
+   ```
+3. On phone: open SP, do some work (create/edit tasks), let it sync via the folder.
+4. On desktop: open SP, do conflicting work (edit same tasks differently).
+5. Reconciler should detect, backup both sides, resolve with timestamp rule, write authoritative.json.
+6. Check `backups/` dir for the two originals.
+7. To rollback: use the rollback subcommand with the timestamp from the backup name.
+8. Re-open SP on phone/desktop and verify the merged state. Repeat with more changes.
+
+The phone <-> desktop sync through the folder + reconciler is the real test case.
+
+See docs/design.md for architecture.

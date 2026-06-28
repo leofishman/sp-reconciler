@@ -1,18 +1,18 @@
 use serde::Serialize;
 use crate::sp_types::Task;
 
-/// Placeholder for llama.cpp call.
-/// You will replace with actual HTTP call to your endpoint (OpenAI compatible or raw).
+/// Placeholder for OpenAI-compatible call (works with llama.cpp /v1, OpenAI, etc).
+/// model must be passed (configure via SP_RECONCILER_LLM_MODEL).
 pub async fn ask_llm_for_task_merge(
     endpoint: &str,
+    model: &str,
     task_id: &str,
     _a: &Task,
     _b: &Task,
     _context: &str,
 ) -> anyhow::Result<LLMDecision> {
-    // TODO: build prompt, post to /v1/chat/completions or your /completion, parse JSON.
-    // For skeleton we always say "ask user".
-    tracing::info!("LLM would be called for task {} at {}", task_id, endpoint);
+    // TODO: POST to {endpoint}/chat/completions with model, strict json response format.
+    tracing::info!("LLM (model={}) would be called for task {} at {}", model, task_id, endpoint);
 
     Ok(LLMDecision {
         decision: "ask_user".to_string(),
